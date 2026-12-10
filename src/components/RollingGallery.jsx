@@ -3,42 +3,41 @@ import {
   motion,
   useMotionValue,
   useAnimation,
-  useTransform,
-} from "motion/react";
+  useReducedMotion,
+} from "framer-motion";
 
-const IMGS = [
-];
+const edgeFade =
+  "linear-gradient(to right, transparent 0%, black 12%, black 88%, transparent 100%)";
 
 const RollingGallery = ({
   autoplay = false,
   pauseOnHover = false,
   images = [],
 }) => {
-  images = images.length > 0 ? images : IMGS;
-
-  const [isScreenSizeSm, setIsScreenSizeSm] = useState(
-    window.innerWidth <= 640
+  const [isSmall, setIsSmall] = useState(
+    typeof window !== "undefined" && window.innerWidth <= 640
   );
-  const [aspectRatios, setAspectRatios] = useState({}); // store per-image aspect ratio
+  const [aspectRatios, setAspectRatios] = useState({}); // per-image aspect ratio
+  const prefersReducedMotion = useReducedMotion();
+  const shouldSpin = autoplay && !prefersReducedMotion;
 
   useEffect(() => {
-    const handleResize = () => setIsScreenSizeSm(window.innerWidth <= 640);
+    const handleResize = () => setIsSmall(window.innerWidth <= 640);
     window.addEventListener("resize", handleResize);
     return () => window.removeEventListener("resize", handleResize);
   }, []);
 
-  const cylinderWidth = isScreenSizeSm ? 1100 : 1800;
   const faceCount = images.length;
-  const faceWidth = (cylinderWidth / faceCount) * 1;
+  const cylinderWidth = 1800;
+  const faceWidth = faceCount ? cylinderWidth / faceCount : 0;
   const radius = cylinderWidth / (2 * Math.PI);
+
+  // Card size follows the face width so neighbours never overlap
+  const cardWidth = Math.min(faceWidth - 16, 260);
 
   const dragFactor = 0.05;
   const rotation = useMotionValue(0);
   const controls = useAnimation();
-  const transform = useTransform(
-    rotation,
-    (val) => `rotate3d(0,1,0,${val}deg)`
-  );
 
   const startInfiniteSpin = (startAngle) => {
     controls.start({
@@ -48,9 +47,11 @@ const RollingGallery = ({
   };
 
   useEffect(() => {
-    if (autoplay) startInfiniteSpin(rotation.get());
+    if (isSmall) return;
+    if (shouldSpin) startInfiniteSpin(rotation.get());
     else controls.stop();
-  }, [autoplay]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [shouldSpin, isSmall]);
 
   const handleUpdate = (latest) => {
     if (typeof latest.rotateY === "number") rotation.set(latest.rotateY);
@@ -64,42 +65,50 @@ const RollingGallery = ({
   const handleDragEnd = (_, info) => {
     const finalAngle = rotation.get() + info.velocity.x * dragFactor;
     rotation.set(finalAngle);
-    if (autoplay) startInfiniteSpin(finalAngle);
+    if (shouldSpin) startInfiniteSpin(finalAngle);
   };
 
   const handleMouseEnter = () => {
-    if (autoplay && pauseOnHover) controls.stop();
+    if (shouldSpin && pauseOnHover) controls.stop();
   };
   const handleMouseLeave = () => {
-    if (autoplay && pauseOnHover) startInfiniteSpin(rotation.get());
+    if (shouldSpin && pauseOnHover) startInfiniteSpin(rotation.get());
   };
 
-  // --- dynamically detect image aspect ratio (portrait / landscape)
   const handleImageLoad = (e, index) => {
     const { naturalWidth, naturalHeight } = e.target;
-    const ratio = naturalWidth / naturalHeight;
-    setAspectRatios((prev) => ({ ...prev, [index]: ratio }));
+    setAspectRatios((prev) => ({
+      ...prev,
+      [index]: naturalWidth / naturalHeight,
+    }));
   };
 
-  return (
-    <div className="relative h-[400px] w-full overflow-hidden">
-      {/* Fading edges */}
-      <div
-        className="absolute top-0 left-0 h-full w-[48px] z-10"
-        style={{
-          background:
-            "linear-gradient(to left, rgba(0,0,0,0) 0%, #060010 100%)",
-        }}
-      />
-      <div
-        className="absolute top-0 right-0 h-full w-[48px] z-10"
-        style={{
-          background:
-            "linear-gradient(to right, rgba(0,0,0,0) 0%, #060010 100%)",
-        }}
-      />
+  if (faceCount === 0) return null;
 
-      <div className="flex h-full items-center justify-center [perspective:1000px] [transform-style:preserve-3d]">
+  // Phones: a simple swipeable row is easier to use than a 3D ring
+  if (isSmall) {
+    return (
+      <div className="flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+        {images.map((url, i) => (
+          <img
+            key={url}
+            src={url}
+            alt={`Project screenshot ${i + 1}`}
+            loading="lazy"
+            className="h-72 w-auto max-w-[80vw] shrink-0 snap-center rounded-2xl border border-white/15 object-cover shadow-lg"
+          />
+        ))}
+      </div>
+    );
+  }
+
+  return (
+    <div
+      className="relative h-[400px] w-full min-w-0 overflow-hidden"
+      style={{ maskImage: edgeFade, WebkitMaskImage: edgeFade }}
+    >
+      {/* Absolutely positioned so the wide cylinder never stretches the page */}
+      <div className="absolute inset-0 flex items-center justify-center [perspective:1000px] [transform-style:preserve-3d]">
         <motion.div
           drag="x"
           dragElastic={0}
@@ -110,46 +119,34 @@ const RollingGallery = ({
           animate={controls}
           onUpdate={handleUpdate}
           style={{
-            transform: transform,
             rotateY: rotation,
             width: cylinderWidth,
             transformStyle: "preserve-3d",
           }}
-          className="flex min-h-[200px] cursor-grab items-center justify-center [transform-style:preserve-3d]"
+          className="flex min-h-[200px] shrink-0 cursor-grab items-center justify-center active:cursor-grabbing"
         >
           {images.map((url, i) => {
-            const ratio = aspectRatios[i] || 1; // fallback 1:1 before load
+            const ratio = aspectRatios[i] || 0.7; // assume portrait until loaded
             const isLandscape = ratio > 1;
-            const width = isLandscape ? 300 : 180;
-            const height = isLandscape ? 180 : 260;
+            const height = isLandscape ? cardWidth / ratio : cardWidth * 1.45;
 
             return (
               <div
-                key={i}
-                className="group absolute flex h-fit items-center justify-center [backface-visibility:hidden]"
+                key={url}
+                className="absolute flex items-center justify-center [backface-visibility:hidden]"
                 style={{
                   width: `${faceWidth}px`,
-                  transform: `rotateY(${
-                    (360 / faceCount) * i
-                  }deg) translateZ(${radius}px)`,
+                  transform: `rotateY(${(360 / faceCount) * i}deg) translateZ(${radius}px)`,
                 }}
               >
                 <img
                   src={url}
-                  alt="gallery"
+                  alt={`Project screenshot ${i + 1}`}
+                  loading="lazy"
+                  draggable={false}
                   onLoad={(e) => handleImageLoad(e, i)}
-                  className={`pointer-events-none mx-2 rounded-[15px] border-[3px] border-white/10 object-cover
-                    transition-transform duration-300 ease-out
-                    ${
-                      isLandscape
-                        ? "w-[300px] h-[180px]"
-                        : "w-[180px] h-[260px]"
-                    }
-                    sm:${
-                      isLandscape
-                        ? "w-[220px] h-[140px]"
-                        : "w-[160px] h-[220px]"
-                    }`}
+                  style={{ width: cardWidth, height }}
+                  className="pointer-events-none rounded-2xl border border-white/15 object-cover shadow-lg"
                 />
               </div>
             );

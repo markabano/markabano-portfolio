@@ -1,20 +1,25 @@
-import { Split } from "lucide-react";
-import React from "react";
+import { glass } from "../ui";
 
-function Title({ name, sub }) {
-  let titleOne = name.split(" ")[0];
-  let titleTwo = name.split(" ")[1];
-  let titleThree = name.split(" ")[2];
+function Title({ name = "", sub }) {
+  const [first, ...rest] = name.trim().split(/\s+/);
+  const highlighted = rest.join(" ");
 
   return (
-    <div className="flex flex-col justify-center items-center min-w-70 md:w-2xl p-3 mx-2 text-white rounded-full bg-white/15 backdrop-blur-md border border-white/15 shadow-lg gap-2 hover:scale-105 transition-transform duration-300">
-      <h2 className="text-2xl md:text-4xl font-semibold text-center">
-        {titleOne + " "}
-        <span className="bg-gradient-to-tl from-red-500 to-orange-300 bg-clip-text text-transparent">
-          {titleTwo + " " + (titleThree ? titleThree : "")}
-        </span>
+    <div
+      className={`flex w-full max-w-2xl flex-col items-center gap-1.5 rounded-3xl sm:rounded-full px-6 py-4 text-center text-white ${glass}`}
+    >
+      <h2 className="text-2xl sm:text-3xl md:text-4xl font-semibold break-words">
+        {first}
+        {highlighted && (
+          <>
+            {" "}
+            <span className="bg-gradient-to-tl from-red-500 to-orange-300 bg-clip-text text-transparent">
+              {highlighted}
+            </span>
+          </>
+        )}
       </h2>
-      <h3 className="text-center text-sm sm:text-md text-gray-300">{sub}</h3>
+      {sub && <p className="text-sm sm:text-base text-gray-300">{sub}</p>}
     </div>
   );
 }
